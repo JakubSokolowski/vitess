@@ -13,6 +13,7 @@ exec vtgate \
   --cell "${cell}" \
   --cells-to-watch "${cell}" \
   --tablet-types-to-wait PRIMARY,REPLICA \
+  --tablet-refresh-interval 1s \
   --service-map 'grpc-vtgateservice' \
   --transaction-mode TWOPC \
   --enable-buffer \

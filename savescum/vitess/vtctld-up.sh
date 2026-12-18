@@ -40,6 +40,7 @@ echo "Starting vtctld..."
 exec vtctld \
   ${TOPOLOGY_FLAGS} \
   --service-map 'grpc-vtctl,grpc-vtctld' \
+  --tablet-refresh-interval 1s \
   --backup-storage-implementation file \
   --file-backup-storage-root /tmp/vt-backups \
   --port 15000 \

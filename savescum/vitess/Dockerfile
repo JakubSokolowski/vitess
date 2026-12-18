@@ -4,13 +4,8 @@ USER root
 
 COPY extra.cnf /vt/config/mycnf/savescum_extra.cnf
 COPY vtorc-config.yaml /vt/config/vtorc/config.yaml
-COPY vtctld-up.sh /vt/scripts/vtctld-up.sh
-COPY vtgate-up.sh /vt/scripts/vtgate-up.sh
-COPY vtorc-up.sh /vt/scripts/vtorc-up.sh
-COPY vttablet-up.sh /vt/scripts/vttablet-up.sh
 
-RUN chmod +x /vt/scripts/*.sh \
-    && mkdir -p /vt/template_root /vt/template_data/data /vt/template_data/innodb /vt/vtdataroot \
+RUN mkdir -p /vt/scripts /vt/template_root /vt/template_data/data /vt/template_data/innodb /vt/vtdataroot \
     && rm -rf /vt/web /usr/share/doc /usr/share/man /usr/bin/mysqlsh /usr/lib/mysqlsh \
               /vt/bin/vtadmin /vt/bin/vtbackup /vt/bin/vtcombo /vt/bin/vttestserver \
               /vt/bin/vtexplain /vt/bin/vtaclcheck /vt/bin/vtclient /vt/bin/vtctl \
@@ -22,11 +17,7 @@ USER vitess
 ENV EXTRA_MY_CNF=/vt/config/mycnf/savescum_extra.cnf
 
 # Pre-initialize a clean MySQL 8.4 data directory with Vitess users/grants so every
-# tablet container (and every wipeRestart) starts in seconds inside Firecracker instead
-# of running mysqld --initialize-insecure six times per VM boot.
-# Omit O_DIRECT during docker build (overlayfs may reject O_DIRECT), while runtime uses
-# EXTRA_MY_CNF with O_DIRECT on Savescum's crash-modeled ext4 scblk volumes.
-# Also smoke-test copying the template to tablet UID 100 to verify template boot works.
+# tablet container (and every wipeRestart) starts in seconds inside Firecracker.
 RUN grep -v 'innodb_flush_method' /vt/config/mycnf/savescum_extra.cnf > /tmp/build_extra.cnf \
     && EXTRA_MY_CNF=/tmp/build_extra.cnf VTDATAROOT=/vt/template_root mysqlctl \
       --tablet-uid 999 \
@@ -49,3 +40,8 @@ RUN grep -v 'innodb_flush_method' /vt/config/mycnf/savescum_extra.cnf > /tmp/bui
     && EXTRA_MY_CNF=/tmp/build_extra.cnf VTDATAROOT=/tmp/smoke_vtdataroot mysqlctl --tablet-uid 100 --mysql-port 17000 --log-format text start \
     && EXTRA_MY_CNF=/tmp/build_extra.cnf VTDATAROOT=/tmp/smoke_vtdataroot mysqlctl --tablet-uid 100 --mysql-port 17000 --log-format text shutdown \
     && rm -rf /tmp/smoke_vtdataroot /tmp/build_extra.cnf
+
+COPY --chown=vitess:vitess --chmod=755 vtctld-up.sh /vt/scripts/vtctld-up.sh
+COPY --chown=vitess:vitess --chmod=755 vtgate-up.sh /vt/scripts/vtgate-up.sh
+COPY --chown=vitess:vitess --chmod=755 vtorc-up.sh /vt/scripts/vtorc-up.sh
+COPY --chown=vitess:vitess --chmod=755 vttablet-up.sh /vt/scripts/vttablet-up.sh
