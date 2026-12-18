@@ -1,0 +1,27 @@
+# Tuned MySQL 8.4 settings for Savescum deterministic simulation VMs.
+# Keeps InnoDB crash-safe (O_DIRECT, doublewrite, sync_binlog=1, flush_log_at_trx_commit=1)
+# while fitting comfortably inside 128 MiB crash-modeled ext4 volumes and ~352 MiB container RAM.
+
+innodb_flush_method = O_DIRECT
+innodb_use_native_aio = ON
+innodb_flush_log_at_trx_commit = 1
+sync_binlog = 1
+innodb_doublewrite = ON
+innodb_buffer_pool_size = 32M
+innodb_redo_log_capacity = 8M
+innodb_data_file_path = ibdata1:12M:autoextend:max:48M
+innodb_undo_log_truncate = ON
+innodb_max_undo_log_size = 12M
+innodb_temp_tablespaces_dir = /tmp
+innodb_temp_data_file_path = ibtmp1:8M:autoextend:max:16M
+max_binlog_size = 4M
+binlog_expire_logs_seconds = 86400
+performance_schema = OFF
+mysqlx = OFF
+max_connections = 64
+open_files_limit = 8192
+table_open_cache = 256
+table_definition_cache = 256
+replica_net_timeout = 8
+skip_name_resolve = ON
+slow_query_log = OFF

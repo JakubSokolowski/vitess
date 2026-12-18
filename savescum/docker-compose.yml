@@ -1,0 +1,455 @@
+name: vitess-vreplication-sim
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.21
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "96MiB"
+      TZ: "UTC"
+    command:
+      - etcd
+      - --name=etcd0
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=etcd0=http://etcd:2380
+      - --auto-compaction-retention=1
+    ports:
+      - "2379"
+    volumes:
+      - etcd_data:/etcd-data
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"
+          pids: 128
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 500ms
+      timeout: 2s
+      retries: 60
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+
+  vtctld:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vtctld-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "96MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      KEYSPACE: "ledger"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      etcd:
+        condition: service_healthy
+    ports:
+      - "15000"
+      - "15999"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"
+          pids: 128
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15000/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 60
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+
+  vtgate:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vtgate-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "144MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "15001"
+      - "15306"
+      - "15991"
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+          cpus: "0.5"
+          pids: 192
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15001/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 60
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+
+  vtorc:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vtorc-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "96MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "16000"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"
+          pids: 128
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:16000/debug/health"]
+      interval: 500ms
+      timeout: 2s
+      retries: 60
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+
+  vt100:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vttablet-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "128MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      KEYSPACE: "ledger"
+      SHARD: "0"
+      TABLET_UID: "100"
+      TABLET_HOST: "vt100"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "15000"
+      - "16000"
+      - "17000"
+    volumes:
+      - vt100_data:/vt/vtdataroot
+    deploy:
+      resources:
+        limits:
+          memory: 352M
+          cpus: "0.5"
+          pids: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15000/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 120
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "InnoDB: Assertion failure,InnoDB: Database page corruption,Assertion failed"
+
+  vt101:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vttablet-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "128MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      KEYSPACE: "ledger"
+      SHARD: "0"
+      TABLET_UID: "101"
+      TABLET_HOST: "vt101"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "15000"
+      - "16000"
+      - "17000"
+    volumes:
+      - vt101_data:/vt/vtdataroot
+    deploy:
+      resources:
+        limits:
+          memory: 352M
+          cpus: "0.5"
+          pids: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15000/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 120
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "InnoDB: Assertion failure,InnoDB: Database page corruption,Assertion failed"
+
+  vt200:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vttablet-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "128MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      KEYSPACE: "ledger"
+      SHARD: "-80"
+      TABLET_UID: "200"
+      TABLET_HOST: "vt200"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "15000"
+      - "16000"
+      - "17000"
+    volumes:
+      - vt200_data:/vt/vtdataroot
+    deploy:
+      resources:
+        limits:
+          memory: 352M
+          cpus: "0.5"
+          pids: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15000/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 120
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "InnoDB: Assertion failure,InnoDB: Database page corruption,Assertion failed"
+
+  vt201:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vttablet-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "128MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      KEYSPACE: "ledger"
+      SHARD: "-80"
+      TABLET_UID: "201"
+      TABLET_HOST: "vt201"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "15000"
+      - "16000"
+      - "17000"
+    volumes:
+      - vt201_data:/vt/vtdataroot
+    deploy:
+      resources:
+        limits:
+          memory: 352M
+          cpus: "0.5"
+          pids: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15000/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 120
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "InnoDB: Assertion failure,InnoDB: Database page corruption,Assertion failed"
+
+  vt300:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vttablet-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "128MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      KEYSPACE: "ledger"
+      SHARD: "80-"
+      TABLET_UID: "300"
+      TABLET_HOST: "vt300"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "15000"
+      - "16000"
+      - "17000"
+    volumes:
+      - vt300_data:/vt/vtdataroot
+    deploy:
+      resources:
+        limits:
+          memory: 352M
+          cpus: "0.5"
+          pids: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15000/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 120
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "InnoDB: Assertion failure,InnoDB: Database page corruption,Assertion failed"
+
+  vt301:
+    build:
+      context: ./vitess
+      dockerfile: Dockerfile
+    command: ["/vt/scripts/vttablet-up.sh"]
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "128MiB"
+      TZ: "UTC"
+      CELL: "zone1"
+      KEYSPACE: "ledger"
+      SHARD: "80-"
+      TABLET_UID: "301"
+      TABLET_HOST: "vt301"
+      TOPOLOGY_FLAGS: "--topo-implementation etcd2 --topo-global-server-address etcd:2379 --topo-global-root /vitess/global"
+    depends_on:
+      vtctld:
+        condition: service_healthy
+    ports:
+      - "15000"
+      - "16000"
+      - "17000"
+    volumes:
+      - vt301_data:/vt/vtdataroot
+    deploy:
+      resources:
+        limits:
+          memory: 352M
+          cpus: "0.5"
+          pids: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:15000/debug/status"]
+      interval: 500ms
+      timeout: 2s
+      retries: 120
+    labels:
+      savescum.faults.graceful_stop_signal: "SIGTERM"
+      savescum.oracles.log_patterns: "runtime"
+      savescum.oracles.log_pattern.custom: "InnoDB: Assertion failure,InnoDB: Database page corruption,Assertion failed"
+
+  driver:
+    build:
+      context: ./driver
+      dockerfile: Dockerfile
+    environment:
+      VTGATE_HOST: "vtgate"
+      VTGATE_PORT: "15306"
+      VTCTLD_ADDR: "vtctld:15999"
+      KEYSPACE: "ledger"
+      CELL: "zone1"
+      TZ: "UTC"
+    depends_on:
+      vtgate:
+        condition: service_healthy
+      vtorc:
+        condition: service_healthy
+      vt100:
+        condition: service_healthy
+      vt101:
+        condition: service_healthy
+      vt200:
+        condition: service_healthy
+      vt201:
+        condition: service_healthy
+      vt300:
+        condition: service_healthy
+      vt301:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+          pids: 128
+    labels:
+      savescum.role: driver
+      savescum.setup_complete: manual
+      savescum.faults.target: "false"
+      savescum.faults.initial_delay_ms: "400"
+      savescum.faults.min_interval_ms: "800"
+      savescum.faults.max_interval_ms: "2000"
+      savescum.faults.restart_delay_ms: "250"
+      savescum.faults.sigterm_grace_ms: "5000"
+      savescum.faults.clock_jump_min_ms: "100"
+      savescum.faults.clock_jump_max_ms: "500"
+      savescum.faults.clock_skew_min_ms: "50"
+      savescum.faults.clock_skew_max_ms: "300"
+      savescum.faults.power_loss_mode: "mixed"
+      savescum.faults.power_loss_volume_mib: "128"
+      savescum.faults.power_loss_sync_on_setup_complete: "true"
+      savescum.faults.fail_stop_policy: "restart"
+      savescum.faults.max_concurrent_net_faults: "2"
+      savescum.faults.swarm: "true"
+      savescum.oracles.log_patterns: "js"
+
+networks:
+  default: {}
+
+volumes:
+  etcd_data:
+    labels:
+      savescum.volume_mib: "64"
+  vt100_data:
+    labels:
+      savescum.volume_mib: "128"
+  vt101_data:
+    labels:
+      savescum.volume_mib: "128"
+  vt200_data:
+    labels:
+      savescum.volume_mib: "128"
+  vt201_data:
+    labels:
+      savescum.volume_mib: "128"
+  vt300_data:
+    labels:
+      savescum.volume_mib: "128"
+  vt301_data:
+    labels:
+      savescum.volume_mib: "128"

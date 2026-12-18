@@ -1,0 +1,12 @@
+instance-poll-time: 500ms
+prevent-cross-cell-failover: false
+reasonable-replication-lag: 10s
+audit-to-backend: false
+audit-to-syslog: false
+audit-purge-duration: 24h
+wait-replicas-timeout: 10s
+tolerable-replication-lag: 0s
+topo-information-refresh-duration: 3s
+recovery-poll-duration: 500ms
+allow-emergency-reparent: true
+change-tablets-with-errant-gtid-to-drained: false
