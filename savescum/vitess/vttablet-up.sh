@@ -76,6 +76,7 @@ vttablet \
   --vstream-packet-size 16384 \
   --backup-storage-implementation file \
   --file-backup-storage-root /tmp/vt-backups \
+  --restore-from-backup \
   --port "${port}" \
   --grpc-port "${grpc_port}" \
   --service-map 'grpc-queryservice,grpc-tabletmanager,grpc-updatestream' \
