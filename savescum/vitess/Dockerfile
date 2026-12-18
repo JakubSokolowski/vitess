@@ -11,6 +11,10 @@ COPY vttablet-up.sh /vt/scripts/vttablet-up.sh
 
 RUN chmod +x /vt/scripts/*.sh \
     && mkdir -p /vt/template_root /vt/template_data/data /vt/template_data/innodb /vt/vtdataroot \
+    && rm -rf /vt/web /usr/share/doc /usr/share/man /usr/bin/mysqlsh /usr/lib/mysqlsh \
+              /vt/bin/vtadmin /vt/bin/vtbackup /vt/bin/vtcombo /vt/bin/vttestserver \
+              /vt/bin/vtexplain /vt/bin/vtaclcheck /vt/bin/vtclient /vt/bin/vtctl \
+              /vt/bin/vtctlclient /vt/bin/vtgr /vt/bin/zk /vt/bin/zkctl /vt/bin/zkctld \
     && chown -R vitess:vitess /vt/config/mycnf/savescum_extra.cnf /vt/config/vtorc /vt/scripts /vt/template_root /vt/template_data /vt/vtdataroot
 
 USER vitess

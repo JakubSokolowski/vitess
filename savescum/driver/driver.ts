@@ -411,25 +411,50 @@ async function waitForClusterReady(): Promise<void> {
   }
 
   log("Applying schema and sharded VSchema to keyspace ledger...");
+  let schemaOk = false;
+  let lastSchemaErr = "";
   for (let i = 0; i < 20; i++) {
     const schemaRes = await runVtctld(["ApplySchema", "--sql", SCHEMA_SQL, KEYSPACE], 20_000);
-    if (schemaRes.ok) break;
-    log(`ApplySchema retry ${i + 1}: ${schemaRes.stderr.trim()}`);
+    if (schemaRes.ok) {
+      schemaOk = true;
+      break;
+    }
+    lastSchemaErr = schemaRes.stderr.trim() || schemaRes.stdout.trim();
+    log(`ApplySchema retry ${i + 1}: ${lastSchemaErr}`);
     await sleep(500);
   }
+  if (!schemaOk) {
+    throw new Error(`ApplySchema failed: ${lastSchemaErr}`);
+  }
+
+  let vschemaOk = false;
+  let lastVschemaErr = "";
   for (let i = 0; i < 20; i++) {
     const vschemaRes = await runVtctld(
       ["ApplyVSchema", "--vschema", VSCHEMA_JSON, KEYSPACE],
       15_000
     );
-    if (vschemaRes.ok) break;
-    log(`ApplyVSchema retry ${i + 1}: ${vschemaRes.stderr.trim()}`);
+    if (vschemaRes.ok) {
+      vschemaOk = true;
+      break;
+    }
+    lastVschemaErr = vschemaRes.stderr.trim() || vschemaRes.stdout.trim();
+    log(`ApplyVSchema retry ${i + 1}: ${lastVschemaErr}`);
     await sleep(500);
+  }
+  if (!vschemaOk) {
+    throw new Error(`ApplyVSchema failed: ${lastVschemaErr}`);
+  }
+
+  const rebuildRes = await runVtctld(["RebuildKeyspaceGraph", KEYSPACE], 15_000);
+  if (!rebuildRes.ok) {
+    log(`RebuildKeyspaceGraph warning: ${rebuildRes.stderr.trim()}`);
   }
 
   // Wait for vtgate to route queries to shard 0 and seed initial rows
   log("Seeding initial accounts and kv_items through vtgate...");
   let seeded = false;
+  let lastSeedErr = "";
   for (let i = 0; i < 40; i++) {
     const res = await withVtgate(
       KEYSPACE,
@@ -461,10 +486,16 @@ async function waitForClusterReady(): Promise<void> {
       log(`Seeded ${res.value.cnt} accounts (total=${res.value.total}) and ${NUM_KV_KEYS} kv_items.`);
       break;
     }
+    lastSeedErr = res.ok
+      ? `unexpected seed totals: cnt=${res.value.cnt}, total=${res.value.total}`
+      : res.error;
+    if (i === 0 || i % 5 === 0) {
+      log(`Seed retry ${i + 1}: ${lastSeedErr}`);
+    }
     await sleep(500);
   }
   if (!seeded) {
-    throw new Error("Failed to seed initial rows through vtgate");
+    throw new Error(`Failed to seed initial rows through vtgate: ${lastSeedErr}`);
   }
 
   // Wait briefly so replicas catch up with seeded schema & rows before setupComplete
