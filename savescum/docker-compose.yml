@@ -19,8 +19,6 @@ services:
       - --auto-compaction-retention=1
     ports:
       - "2379"
-    volumes:
-      - etcd_data:/etcd-data
     deploy:
       resources:
         limits:
@@ -432,9 +430,6 @@ networks:
   default: {}
 
 volumes:
-  etcd_data:
-    labels:
-      savescum.volume_mib: "128"
   vt100_data:
     labels:
       savescum.volume_mib: "128"
