@@ -434,7 +434,7 @@ networks:
 volumes:
   etcd_data:
     labels:
-      savescum.volume_mib: "64"
+      savescum.volume_mib: "128"
   vt100_data:
     labels:
       savescum.volume_mib: "128"
