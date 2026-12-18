@@ -1028,19 +1028,19 @@ async function main(): Promise<void> {
   await waitForClusterReady();
 
   const guide = sdk.createOpGuide();
-  const baseWeights: Array<[string, number]> = [
-    ["kv_upsert", 24],
-    ["ledger_transfer", 28],
-    ["concurrent_burst", 10],
-    ["audit_primary", 14],
-    ["audit_replica", 6],
-    ["audit_global_conservation", 10],
-    ["reshard_advance", 20],
-    ["remove_and_rejoin_replica", 8],
-    ["planned_reparent", 8],
+  const baseWeights: ReadonlyArray<readonly [number, string]> = [
+    [24, "kv_upsert"],
+    [28, "ledger_transfer"],
+    [10, "concurrent_burst"],
+    [14, "audit_primary"],
+    [6, "audit_replica"],
+    [10, "audit_global_conservation"],
+    [20, "reshard_advance"],
+    [8, "remove_and_rejoin_replica"],
+    [8, "planned_reparent"],
   ];
 
-  const availableOps = baseWeights.map(([name]) => name);
+  const availableOps = baseWeights.map(([, name]) => name);
 
   while (true) {
     currentTick++;
