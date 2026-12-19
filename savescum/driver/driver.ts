@@ -618,6 +618,10 @@ async function getServingShards(): Promise<ShardTopoInfo[] | null> {
 }
 
 async function opAuditPrimary(): Promise<void> {
+  if (oracle.removedTablets.size > oracle.rejoinedTablets.size) {
+    const tablets = await listTablets();
+    if (tablets) checkRejoinedTablets(tablets);
+  }
   const serving = await getServingShards();
   if (!serving) return;
 
@@ -732,6 +736,8 @@ async function opReshardAdvance(): Promise<void> {
         reshardPhase = "created";
         sdk.reachable("reshard_created");
         log("Reshard workflow created.");
+      } else {
+        log(`Reshard create deferred: ${res.stderr.trim().slice(0, 200)}`);
       }
       break;
     }
@@ -826,6 +832,8 @@ async function opReshardAdvance(): Promise<void> {
           "switchtraffic",
           "--tablet-types",
           "REPLICA,RDONLY",
+          "--timeout",
+          "10s",
         ],
         20_000
       );
@@ -833,6 +841,8 @@ async function opReshardAdvance(): Promise<void> {
         reshardPhase = "reads_switched";
         sdk.reachable("reads_switched");
         log("Replica/rdonly traffic switched to -80,80-.");
+      } else {
+        log(`SwitchTraffic REPLICA,RDONLY deferred: ${res.stderr.trim().slice(0, 200)}`);
       }
       break;
     }
@@ -848,6 +858,8 @@ async function opReshardAdvance(): Promise<void> {
           "switchtraffic",
           "--tablet-types",
           "PRIMARY",
+          "--timeout",
+          "10s",
         ],
         20_000
       );
@@ -855,6 +867,8 @@ async function opReshardAdvance(): Promise<void> {
         reshardPhase = "writes_switched";
         sdk.reachable("writes_switched");
         log("PRIMARY traffic switched to -80,80- (TwoPC sharded mode active)!");
+      } else {
+        log(`SwitchTraffic PRIMARY deferred: ${res.stderr.trim().slice(0, 200)}`);
       }
       break;
     }
@@ -872,6 +886,8 @@ async function opReshardAdvance(): Promise<void> {
             "reversetraffic",
             "--tablet-types",
             "PRIMARY",
+            "--timeout",
+            "10s",
           ],
           20_000
         );
@@ -880,6 +896,8 @@ async function opReshardAdvance(): Promise<void> {
           reverseCount++;
           sdk.reachable("writes_reversed", { reverseCount });
           log("PRIMARY traffic reversed back to shard 0.");
+        } else {
+          log(`ReverseTraffic PRIMARY deferred: ${res.stderr.trim().slice(0, 200)}`);
         }
       }
       break;
@@ -896,6 +914,8 @@ async function opReshardAdvance(): Promise<void> {
           "switchtraffic",
           "--tablet-types",
           "PRIMARY",
+          "--timeout",
+          "10s",
         ],
         20_000
       );
@@ -903,20 +923,15 @@ async function opReshardAdvance(): Promise<void> {
         reshardPhase = "writes_switched";
         sdk.reachable("writes_reswitched_forward");
         log("PRIMARY traffic switched forward to -80,80- again.");
+      } else {
+        log(`Reswitch PRIMARY deferred: ${res.stderr.trim().slice(0, 200)}`);
       }
       break;
     }
   }
 }
 
-async function opRemoveAndRejoinReplica(): Promise<void> {
-  // Cooldown so we don't thrash wipes back-to-back before VTOrc finishes GTID catch-up
-  if (currentTick - lastWipedAtTick < 10) return;
-
-  const tablets = await listTablets();
-  if (!tablets) return;
-
-  // Check if any previously removed tablet has rejoined as healthy replica
+function checkRejoinedTablets(tablets: TabletInfo[]): void {
   for (const t of tablets) {
     if (oracle.removedTablets.has(t.alias) && !oracle.rejoinedTablets.has(t.alias)) {
       oracle.recordReplicaRejoined(t.alias);
@@ -924,6 +939,17 @@ async function opRemoveAndRejoinReplica(): Promise<void> {
       log(`Wiped tablet ${t.alias} (${t.shard}) successfully rejoined topology!`);
     }
   }
+}
+
+async function opRemoveAndRejoinReplica(): Promise<void> {
+  const tablets = await listTablets();
+  if (!tablets) return;
+
+  // Always check whether a previously wiped tablet rejoined before applying wipe cooldown
+  checkRejoinedTablets(tablets);
+
+  // Cooldown so we don't thrash wipes back-to-back before VTOrc finishes GTID catch-up
+  if (currentTick - lastWipedAtTick < 6) return;
 
   // Find shards that currently have both a PRIMARY and a REPLICA
   const candidates: TabletInfo[] = [];
@@ -965,12 +991,7 @@ async function opPlannedReparent(): Promise<void> {
   if (!tablets) return;
 
   // Track rejoined tablets whenever we inspect topology
-  for (const t of tablets) {
-    if (oracle.removedTablets.has(t.alias) && !oracle.rejoinedTablets.has(t.alias)) {
-      oracle.recordReplicaRejoined(t.alias);
-      sdk.reachable("replica_wiped_and_rejoined", { alias: t.alias, shard: t.shard });
-    }
-  }
+  checkRejoinedTablets(tablets);
 
   const eligible: Array<{ shard: string; newPrimary: TabletInfo }> = [];
   for (const shard of SHARDS) {
@@ -1004,11 +1025,18 @@ async function opPlannedReparent(): Promise<void> {
     18_000
   );
   if (res.ok) {
+    const wasRejoined = oracle.rejoinedTablets.has(choice.newPrimary.alias);
     sdk.reachable("planned_reparent_ok", {
       shard: choice.shard,
       newPrimary: choice.newPrimary.alias,
-      wasRejoined: oracle.rejoinedTablets.has(choice.newPrimary.alias),
+      wasRejoined,
     });
+    if (wasRejoined) {
+      sdk.reachable("rejoined_tablet_promoted", {
+        shard: choice.shard,
+        newPrimary: choice.newPrimary.alias,
+      });
+    }
   }
 }
 
@@ -1029,15 +1057,15 @@ async function main(): Promise<void> {
 
   const guide = sdk.createOpGuide();
   const baseWeights: ReadonlyArray<readonly [number, string]> = [
-    [24, "kv_upsert"],
+    [20, "kv_upsert"],
     [28, "ledger_transfer"],
     [10, "concurrent_burst"],
     [14, "audit_primary"],
     [6, "audit_replica"],
-    [10, "audit_global_conservation"],
-    [20, "reshard_advance"],
-    [8, "remove_and_rejoin_replica"],
-    [8, "planned_reparent"],
+    [12, "audit_global_conservation"],
+    [32, "reshard_advance"],
+    [10, "remove_and_rejoin_replica"],
+    [10, "planned_reparent"],
   ];
 
   const availableOps = baseWeights.map(([, name]) => name);
@@ -1080,7 +1108,7 @@ async function main(): Promise<void> {
       log(`Unexpected error in op ${op}: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    await sleep(sdk.drawInt(30, 120));
+    await sleep(sdk.drawInt(15, 60));
   }
 }
 
