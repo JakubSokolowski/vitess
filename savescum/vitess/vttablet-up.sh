@@ -16,7 +16,7 @@ tablet_root="${VTDATAROOT}/${tablet_dir}"
 
 mkdir -p "${VTDATAROOT}" /tmp/vt-backups
 
-if [ ! -f "${tablet_root}/data/mysql.ibd" ]; then
+if [ ! -f "${tablet_root}/.savescum_seeded" ] || [ ! -f "${tablet_root}/data/mysql.ibd" ]; then
   echo "Seeding fresh MySQL 8.4 data dir for ${alias} from pre-initialized template..."
   rm -rf "${tablet_root}"
   mysqlctl \
@@ -34,14 +34,18 @@ if [ ! -f "${tablet_root}/data/mysql.ibd" ]; then
         "${tablet_root}/bin-logs/"* \
         "${tablet_root}/relay-logs/"* \
         "${tablet_root}/tmp/"*
+  sync "${tablet_root}"
+  touch "${tablet_root}/.savescum_seeded"
+  sync "${tablet_root}/.savescum_seeded"
 else
   echo "Resuming existing MySQL 8.4 data dir for ${alias} (crash/restart recovery)..."
-  if [ ! -f "${tablet_root}/my.cnf" ]; then
+  if [ ! -s "${tablet_root}/my.cnf" ]; then
     mysqlctl \
       --tablet-uid "${uid}" \
       --mysql-port "${mysql_port}" \
       --log-format text \
-      reinit_config
+      init_config
+    sync "${tablet_root}/my.cnf"
   fi
   rm -f "${tablet_root}/mysql.pid" \
         "${tablet_root}/mysql.sock" \

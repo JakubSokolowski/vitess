@@ -19,10 +19,15 @@ services:
       - --auto-compaction-retention=1
     ports:
       - "2379"
+    volumes:
+      - type: tmpfs
+        target: /etcd-data
+        tmpfs:
+          size: 192M
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 320M
           cpus: "0.5"
           pids: 128
     labels:
