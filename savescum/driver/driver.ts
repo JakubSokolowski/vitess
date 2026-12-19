@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import mysql from "mysql2/promise";
-import * as sdk from "./savescum-sdk/index.ts";
+import * as sdk from "@jakubsokolowski/savescum";
 import {
   VitessOracle,
   type AccountRow,

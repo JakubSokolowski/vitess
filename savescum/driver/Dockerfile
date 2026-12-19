@@ -17,7 +17,10 @@ WORKDIR /app
 RUN printf '{"name":"vitess-savescum-driver","private":true}\n' > /app/package.json \
     && /usr/local/bin/bun add "mysql2@3.14.0"
 
-COPY savescum-sdk /app/savescum-sdk
+COPY jakubsokolowski-savescum-0.1.0.tgz /tmp/savescum-sdk.tgz
+RUN mkdir -p /app/node_modules/@jakubsokolowski/savescum \
+    && tar -xzf /tmp/savescum-sdk.tgz --strip-components=1 -C /app/node_modules/@jakubsokolowski/savescum \
+    && rm -f /tmp/savescum-sdk.tgz
 COPY oracle.ts /app/oracle.ts
 COPY driver.ts /app/driver.ts
 
